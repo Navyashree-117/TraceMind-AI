@@ -1,0 +1,168 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-inter), 'Inter', system-ui, sans-serif;
+  --font-serif: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-violet: var(--violet);
+  --color-violet-bright: var(--violet-bright);
+  --color-signal-blue: var(--signal-blue);
+  --color-lavender: var(--lavender);
+  --color-indigo: var(--indigo);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-alert: var(--alert);
+  --color-panel: var(--panel);
+  --color-panel-strong: var(--panel-strong);
+  --color-hairline: var(--hairline);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  color-scheme: dark;
+  --background: #03050d;
+  --foreground: #f5f3ff;
+  --card: #0b1020;
+  --card-foreground: #f5f3ff;
+  --popover: #0d1325;
+  --popover-foreground: #f5f3ff;
+  --primary: #762bff;
+  --primary-foreground: #f5f3ff;
+  --secondary: #10172b;
+  --secondary-foreground: #e5e7f0;
+  --muted: #10172b;
+  --muted-foreground: #a7aec3;
+  --accent: #171e31;
+  --accent-foreground: #f5f3ff;
+  --destructive: #f04491;
+  --border: #20283b;
+  --input: #20283b;
+  --ring: #8b45ff;
+  --chart-1: #8b45ff;
+  --chart-2: #2463ff;
+  --chart-3: #a78bfa;
+  --chart-4: #19d6a0;
+  --chart-5: #f04491;
+  --radius: 0.75rem;
+
+  --violet: #762bff;
+  --violet-bright: #8b45ff;
+  --signal-blue: #2463ff;
+  --lavender: #a78bfa;
+  --indigo: #6d35f5;
+  --success: #19d6a0;
+  --warning: #f5b942;
+  --alert: #f04491;
+  --panel: rgb(11 16 32 / 0.72);
+  --panel-strong: rgb(13 19 37 / 0.9);
+  --hairline: #171e31;
+}
+
+@utility glass {
+  background-color: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+@utility glass-strong {
+  background-color: var(--panel-strong);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+  ::selection {
+    background: rgb(139 69 255 / 0.4);
+  }
+}
+
+@keyframes scan-sweep {
+  0% {
+    transform: translateY(-40vh);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(40vh);
+    opacity: 0;
+  }
+}
+
+.scan-line {
+  animation: scan-sweep 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-line {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+.reduce-motion .scan-line {
+  animation: none;
+  opacity: 0;
+}
+
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-controls-button-background-color: #0d1325;
+  --xy-controls-button-background-color-hover: #171e31;
+  --xy-controls-button-color: #e5e7f0;
+  --xy-controls-button-border-color: #20283b;
+  --xy-edge-stroke: #3a4466;
+  --xy-minimap-background-color: #070a16;
+  --xy-attribution-background-color: transparent;
+}
+
+.react-flow__attribution {
+  display: none;
+}
