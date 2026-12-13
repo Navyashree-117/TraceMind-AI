@@ -1,0 +1,233 @@
+// TraceMind AI — PostgreSQL schema (Prisma).
+// Free-tier friendly: works with Neon, Supabase, Aiven, or a local Postgres container.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  name               String
+  passwordHash       String
+  role               String    @default("Investigator")
+  organisation       String    @default("")
+  isDemo             Boolean   @default(false)
+  emailVerified      DateTime?
+  notificationsReadAt DateTime  @default(now())
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  settings       UserSettings?
+  sessions       Session[]
+  resetTokens    PasswordResetToken[]
+  investigations Investigation[]
+  reviews        FindingReview[]
+  reports        Report[]
+  activity       ActivityEntry[]
+
+  @@index([isDemo, createdAt])
+}
+
+model UserSettings {
+  userId                  String  @id
+  user                    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  timezoneDisplay         String  @default("UTC")
+  notifyHighSeverity      Boolean @default(true)
+  notifyEvidenceProcessed Boolean @default(true)
+  notifyReportReady       Boolean @default(true)
+  reduceMotion            Boolean @default(false)
+  backgroundIntensity     String  @default("standard")
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  ip         String?
+  userAgent  String?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Investigation {
+  id           String   @id
+  ownerId      String
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title        String
+  description  String   @default("")
+  category     String
+  priority     String
+  status       String   @default("New")
+  notes        String   @default("")
+  isDemo       Boolean  @default(false)
+  nextEventSeq Int      @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  evidence     EvidenceFile[]
+  events       EvidenceEvent[]
+  reviews      FindingReview[]
+  reports      Report[]
+  activity     ActivityEntry[]
+  conversation Conversation?
+
+  @@index([ownerId, updatedAt])
+  @@index([ownerId, status])
+  @@index([ownerId, priority])
+}
+
+model InvestigationSequence {
+  year  Int @id
+  value Int @default(0)
+}
+
+model EvidenceFile {
+  id              String   @id
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  name            String
+  type            String
+  size            Int
+  sha256          String
+  storageKey      String
+  status          String   @default("processing")
+  statusMessage   String?
+  eventCount      Int      @default(0)
+  uploadedById    String?
+  uploadedAt      DateTime @default(now())
+
+  blob   EvidenceBlob?
+  events EvidenceEvent[]
+
+  @@unique([investigationId, sha256])
+  @@index([investigationId])
+  @@index([sha256])
+}
+
+model EvidenceBlob {
+  evidenceId  String   @id
+  evidence    EvidenceFile @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  data        Bytes
+  contentType String
+  createdAt   DateTime @default(now())
+}
+
+model EvidenceEvent {
+  investigationId String
+  id              String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  evidenceId      String
+  evidence        EvidenceFile  @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  lineNumber      Int
+  timestamp       DateTime
+  eventType       String
+  username        String?
+  sourceIp        String?
+  destIp          String?
+  device          String?
+  status          String?
+  bytes           BigInt?
+  description     String
+
+  @@id([investigationId, id])
+  @@index([investigationId, timestamp])
+  @@index([investigationId, username])
+  @@index([investigationId, sourceIp])
+  @@index([evidenceId])
+}
+
+model FindingReview {
+  id              String   @id @default(cuid())
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  findingId       String
+  classification  String
+  updatedById     String
+  updater         User     @relation(fields: [updatedById], references: [id], onDelete: Cascade)
+  updatedAt       DateTime @updatedAt
+
+  @@unique([investigationId, findingId])
+  @@index([investigationId])
+}
+
+model Report {
+  id              String   @id @default(cuid())
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  type            String
+  status          String   @default("Generated")
+  snapshot        Json
+  generatedById   String
+  generatedBy     User     @relation(fields: [generatedById], references: [id])
+  createdAt       DateTime @default(now())
+
+  @@index([investigationId, createdAt])
+}
+
+model ActivityEntry {
+  id              String   @id @default(cuid())
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  actorId         String?
+  actor           User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  kind            String
+  message         String
+  at              DateTime @default(now())
+
+  @@index([investigationId, at])
+  @@index([actorId, at])
+}
+
+model Conversation {
+  id              String   @id @default(cuid())
+  investigationId String   @unique
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  createdAt       DateTime @default(now())
+
+  messages ChatMessage[]
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  text           String
+  answer         Json?
+  at             DateTime @default(now())
+
+  @@index([conversationId, at])
+}
+
+model RateLimit {
+  key         String
+  windowStart DateTime
+  count       Int      @default(1)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+}

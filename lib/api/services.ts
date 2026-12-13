@@ -19,7 +19,7 @@ import type {
 } from '../types'
 import type { GraphEntity, GraphLink } from '../graph'
 import type { NewInvestigationInput } from '../store'
-import { apiFetch } from './client'
+import { ApiError, API_BASE_URL, apiFetch } from './client'
 
 const enc = encodeURIComponent
 
@@ -45,6 +45,19 @@ export const evidenceApi = {
   events: (investigationId: string) => apiFetch<EvidenceEvent[]>(`/api/investigations/${enc(investigationId)}/events`),
 }
 
+/**
+ * The stored original, returned as text. Uses the authenticated session cookie, so
+ * it must stay same-origin or share a cookie domain with the app.
+ */
+export async function fetchEvidenceText(investigationId: string, evidenceId: string): Promise<string> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/investigations/${enc(investigationId)}/evidence/${enc(evidenceId)}/content`,
+    { credentials: 'include' },
+  )
+  if (!res.ok) throw new ApiError(`Could not load the original file (${res.status})`, res.status)
+  return res.text()
+}
+
 export const analysisApi = {
   findings: (investigationId: string) => apiFetch<Finding[]>(`/api/investigations/${enc(investigationId)}/findings`),
   classify: (investigationId: string, findingId: string, classification: FindingClassification) =>
@@ -66,6 +79,8 @@ export const assistantApi = {
       method: 'POST',
       json: { question },
     }),
+  clear: (investigationId: string) =>
+    apiFetch<void>(`/api/investigations/${enc(investigationId)}/ai/messages`, { method: 'DELETE' }),
 }
 
 export const reportsApi = {

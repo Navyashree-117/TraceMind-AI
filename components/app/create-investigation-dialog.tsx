@@ -16,9 +16,10 @@ export function CreateInvestigationDialog({ trigger }: { trigger: React.ReactEle
   const router = useRouter()
   const create = useStore((s) => s.createInvestigation)
   const [open, setOpen] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     const title = String(form.get('title') ?? '').trim()
@@ -29,16 +30,25 @@ export function CreateInvestigationDialog({ trigger }: { trigger: React.ReactEle
     if (description.length > 2000) next.description = 'Keep the description under 2000 characters.'
     setErrors(next)
     if (Object.keys(next).length) return
-    const id = create({
-      title,
-      description,
-      category: form.get('category') as Category,
-      priority: form.get('priority') as Priority,
-      notes: String(form.get('notes') ?? '').trim().slice(0, 5000),
-    })
-    setOpen(false)
-    toast.success(`${id} created`, { description: 'Upload evidence to begin analysis.' })
-    router.push(`/investigations/${id}?tab=evidence`)
+    setSubmitting(true)
+    try {
+      const id = await create({
+        title,
+        description,
+        category: form.get('category') as Category,
+        priority: form.get('priority') as Priority,
+        notes: String(form.get('notes') ?? '').trim().slice(0, 5000),
+      })
+      setOpen(false)
+      toast.success(`${id} created`, { description: 'Upload evidence to begin analysis.' })
+      router.push(`/investigations/${id}?tab=evidence`)
+    } catch (error) {
+      toast.error('The investigation could not be created.', {
+        description: error instanceof Error ? error.message : 'The server could not be reached.',
+      })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -95,8 +105,10 @@ export function CreateInvestigationDialog({ trigger }: { trigger: React.ReactEle
           </div>
         </form>
         <DialogFooter className="border-t border-border bg-transparent">
-          <Button variant="outline" type="button" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button type="submit" form="create-investigation">Create investigation</Button>
+          <Button variant="outline" type="button" onClick={() => setOpen(false)} disabled={submitting}>Cancel</Button>
+          <Button type="submit" form="create-investigation" disabled={submitting}>
+            {submitting ? 'Creating…' : 'Create investigation'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

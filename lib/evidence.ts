@@ -1,6 +1,8 @@
 'use client'
 
 import { detectAnomalies } from './analysis'
+import { ApiError, isBackendConfigured } from './api/client'
+import { evidenceApi } from './api/services'
 import { getFileType, looksBinary, parseEvidence, sha256, validateFile } from './parsers'
 import { DEMO_FILES, DEMO_INVESTIGATION } from './sample-data'
 import { INITIAL_STATE, useStore } from './store'
@@ -43,6 +45,37 @@ export async function ingestEvidence(
 ): Promise<{ ok: boolean; message: string }> {
   const error = validateFile(file)
   if (error) return { ok: false, message: error }
+
+  if (isBackendConfigured) {
+    // The server stores the original immutably, hashes it, and parses it into events.
+    onProgress(10)
+    try {
+      const record = await evidenceApi.upload(investigationId, file)
+      onProgress(100)
+      const state = useStore.getState()
+      state.addEvidence(record)
+      // Mirrors the server rule; also bumps `updatedAt` so the case sorts to the top.
+      const current = state.investigations.find((item) => item.id === investigationId)
+      state.updateInvestigation(
+        investigationId,
+        current?.status === 'New' ? { status: 'In Progress' } : {},
+      )
+      return {
+        ok: record.status !== 'failed',
+        message: record.statusMessage ?? `${record.eventCount} timestamped events extracted.`,
+      }
+    } catch (uploadError) {
+      onProgress(100)
+      return {
+        ok: false,
+        message:
+          uploadError instanceof ApiError
+            ? uploadError.message
+            : 'Upload failed. Check your connection and try again.',
+      }
+    }
+  }
+
   const type = getFileType(file.name)!
   const store = useStore.getState()
 

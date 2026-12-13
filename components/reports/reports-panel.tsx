@@ -7,6 +7,8 @@ import { DemoBadge } from '@/components/app/badges'
 import { ConfirmDialog } from '@/components/app/confirm-dialog'
 import { EmptyState, Panel, selectClass } from '@/components/app/page-primitives'
 import { Button } from '@/components/ui/button'
+import { API_BASE_URL, isBackendConfigured } from '@/lib/api/client'
+import { reportsApi } from '@/lib/api/services'
 import { formatDateTime } from '@/lib/format'
 import type { InvestigationData } from '@/lib/hooks'
 import { buildReport, type ReportDocument } from '@/lib/report'
@@ -45,14 +47,30 @@ export function ReportsPanel({ data }: { data: InvestigationData }) {
   const tz = useStore((s) => s.settings.timezoneDisplay)
   const [type, setType] = useState<ReportType>('Complete Investigation Report')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [generating, setGenerating] = useState(false)
 
   const selected = data.reports.find((r) => r.id === selectedId) ?? data.reports[0]
   const doc = useMemo(() => (selected ? buildReport(data, selected.type, selected.createdAt) : null), [data, selected])
 
-  function generate() {
-    const r = addReport(inv.id, type)
-    setSelectedId(r.id)
-    toast.success(`${type} generated`)
+  async function generate() {
+    setGenerating(true)
+    try {
+      const r = await addReport(inv.id, type)
+      setSelectedId(r.id)
+      toast.success(`${type} generated`)
+    } catch (error) {
+      toast.error('The report could not be generated.', {
+        description: error instanceof Error ? error.message : 'The server could not be reached.',
+      })
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  function downloadPdf() {
+    if (!selected) return
+    // Same-origin by default; the cookie authenticates the download.
+    window.open(`${API_BASE_URL}${reportsApi.pdfUrl(inv.id, selected.id)}`, '_blank', 'noopener')
   }
 
   function exportHtml(print: boolean) {
@@ -85,8 +103,8 @@ export function ReportsPanel({ data }: { data: InvestigationData }) {
               ))}
             </select>
           </label>
-          <Button onClick={generate}>
-            <FilePlus2 className="size-4" aria-hidden="true" /> Generate
+          <Button onClick={generate} disabled={generating}>
+            <FilePlus2 className="size-4" aria-hidden="true" /> {generating ? 'Generating…' : 'Generate'}
           </Button>
           {!data.events.length && (
             <p className="text-xs leading-relaxed text-warning">No events extracted yet — the report will state that no evidence has been analysed.</p>
@@ -134,6 +152,11 @@ export function ReportsPanel({ data }: { data: InvestigationData }) {
         actions={
           doc && (
             <div className="flex gap-2">
+              {isBackendConfigured && (
+                <Button variant="outline" size="sm" onClick={downloadPdf}>
+                  <FileText className="size-4" aria-hidden="true" /> PDF
+                </Button>
+              )}
               <Button variant="outline" size="sm" onClick={() => exportHtml(false)}>
                 <Download className="size-4" aria-hidden="true" /> HTML
               </Button>

@@ -108,6 +108,14 @@ export async function requestPasswordReset(email: string): Promise<{ delivered: 
   return { delivered: false }
 }
 
+/** Completes the flow started by `requestPasswordReset`; the token comes from the email. */
+export async function confirmPasswordReset(token: string, password: string): Promise<void> {
+  if (!isBackendConfigured) {
+    throw new ApiError('Password reset requires a connected backend.', 0, 'backend_unconfigured')
+  }
+  await apiFetch<void>('/api/auth/password-reset/confirm', { method: 'POST', json: { token, password } })
+}
+
 export async function updateProfileName(userId: string, name: string) {
   if (isBackendConfigured) return apiFetch<AuthUser>('/api/auth/profile', { method: 'PATCH', json: { name } })
   const accounts = readAccounts().map((a) => (a.id === userId ? { ...a, name } : a))
