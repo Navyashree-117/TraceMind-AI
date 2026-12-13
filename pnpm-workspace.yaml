@@ -5,4 +5,10 @@ minimumReleaseAgeExclude:
   - next
 
 allowBuilds:
+  # `prisma generate` is run explicitly by the project postinstall script,
+  # so the client's own postinstall hook is unnecessary (and fails on long
+  # Windows paths). Engines must build to fetch the query engine binaries.
+  '@prisma/client': false
+  '@prisma/engines': true
   core-js: false
+  prisma: true

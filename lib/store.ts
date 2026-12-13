@@ -2,6 +2,10 @@
 
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { toast } from 'sonner'
+import { ApiError, isBackendConfigured } from './api/client'
+import { analysisApi, assistantApi, evidenceApi, investigationsApi, reportsApi } from './api/services'
+import { workspaceApi } from './api/workspace'
 import type {
   ActivityEntry,
   ActivityKind,
@@ -43,7 +47,7 @@ interface State {
 }
 
 interface Actions {
-  createInvestigation: (input: NewInvestigationInput) => string
+  createInvestigation: (input: NewInvestigationInput) => Promise<string>
   updateInvestigation: (id: string, patch: Partial<Omit<Investigation, 'id' | 'createdAt' | 'ownerId'>>) => void
   setStatus: (id: string, status: InvestigationStatus) => void
   deleteInvestigation: (id: string) => void
@@ -52,7 +56,7 @@ interface Actions {
   addEvents: (events: EvidenceEvent[]) => void
   deleteEvidence: (id: string) => void
   setReview: (findingId: string, investigationId: string, value: FindingClassification, label: string) => void
-  addReport: (investigationId: string, type: ReportType) => Report
+  addReport: (investigationId: string, type: ReportType) => Promise<Report>
   deleteReport: (id: string) => void
   log: (investigationId: string, kind: ActivityKind, message: string, at?: string) => void
   appendMessages: (investigationId: string, messages: ChatMessage[]) => void
@@ -93,6 +97,46 @@ export const INITIAL_STATE: State = {
 const uid = () => Math.random().toString(36).slice(2, 10)
 const now = () => new Date().toISOString()
 
+const messageOf = (error: unknown) =>
+  error instanceof ApiError ? error.message : 'The server could not be reached.'
+
+/** Fire-and-forget write-through with a user-visible failure notice. */
+function pushRemote(request: Promise<unknown>, fallback: string) {
+  request.catch((error) => toast.error(fallback, { description: messageOf(error) }))
+}
+
+const INVESTIGATION_FIELDS = ['title', 'description', 'category', 'priority', 'status', 'notes'] as const
+
+/** Only fields the API accepts; the store patch may also contain `updatedAt`. */
+function investigationPatch(patch: Partial<Investigation>) {
+  const payload: Record<string, unknown> = {}
+  for (const field of INVESTIGATION_FIELDS) {
+    if (patch[field] !== undefined) payload[field] = patch[field]
+  }
+  return payload
+}
+
+const SETTINGS_FIELDS = [
+  'name',
+  'role',
+  'organisation',
+  'timezoneDisplay',
+  'notifyHighSeverity',
+  'notifyEvidenceProcessed',
+  'notifyReportReady',
+  'reduceMotion',
+  'backgroundIntensity',
+] as const
+
+/** `email` is identity, not a preference, so it is never sent. */
+function settingsPatch(patch: Partial<UserSettings>) {
+  const payload: Record<string, unknown> = {}
+  for (const field of SETTINGS_FIELDS) {
+    if (patch[field] !== undefined) payload[field] = patch[field]
+  }
+  return payload
+}
+
 /**
  * Local cache only. Each user's workspace is written under its own key; nothing is
  * persisted while no user is active, so switching accounts can never leak or
@@ -119,7 +163,14 @@ export const useStore = create<State & Actions>()(
     (set, get) => ({
       ...INITIAL_STATE,
 
-      createInvestigation: (input) => {
+      createInvestigation: async (input) => {
+        if (isBackendConfigured) {
+          // The server owns case numbering (TM-YYYY-NNNN) so IDs never collide across devices.
+          const inv = await investigationsApi.create(input)
+          set((s) => ({ investigations: [inv, ...s.investigations] }))
+          get().log(inv.id, 'created', `Investigation “${inv.title}” created`)
+          return inv.id
+        }
         const ownerId = get().ownerId
         if (!ownerId) throw new Error('No authenticated workspace')
         const year = new Date().getUTCFullYear()
@@ -135,33 +186,53 @@ export const useStore = create<State & Actions>()(
         return id
       },
 
-      updateInvestigation: (id, patch) =>
+      updateInvestigation: (id, patch) => {
         set((s) => ({
           investigations: s.investigations.map((i) => (i.id === id ? { ...i, ...patch, updatedAt: now() } : i)),
-        })),
+        }))
+        if (!isBackendConfigured) return
+        const payload = investigationPatch(patch)
+        if (Object.keys(payload).length) {
+          pushRemote(investigationsApi.update(id, payload as Partial<Investigation>), 'Changes were not saved to the server.')
+        }
+      },
 
       setStatus: (id, status) => {
         get().updateInvestigation(id, { status })
         get().log(id, 'updated', `Status changed to ${status}`)
       },
 
-      deleteInvestigation: (id) =>
-        set((s) => {
-          const evidenceIds = new Set(s.evidence.filter((e) => e.investigationId === id).map((e) => e.id))
-          const rawFiles = { ...s.rawFiles }
-          evidenceIds.forEach((eid) => delete rawFiles[eid])
-          const conversations = { ...s.conversations }
-          delete conversations[id]
-          return {
-            investigations: s.investigations.filter((i) => i.id !== id),
-            evidence: s.evidence.filter((e) => e.investigationId !== id),
-            events: s.events.filter((e) => e.investigationId !== id),
-            reports: s.reports.filter((r) => r.investigationId !== id),
-            activity: s.activity.filter((a) => a.investigationId !== id),
-            rawFiles,
-            conversations,
-          }
-        }),
+      deleteInvestigation: (id) => {
+        const snapshot = get()
+        const evidenceIds = new Set(snapshot.evidence.filter((e) => e.investigationId === id).map((e) => e.id))
+        const rawFiles = { ...snapshot.rawFiles }
+        evidenceIds.forEach((eid) => delete rawFiles[eid])
+        const conversations = { ...snapshot.conversations }
+        delete conversations[id]
+        set((s) => ({
+          investigations: s.investigations.filter((i) => i.id !== id),
+          evidence: s.evidence.filter((e) => e.investigationId !== id),
+          events: s.events.filter((e) => e.investigationId !== id),
+          reports: s.reports.filter((r) => r.investigationId !== id),
+          activity: s.activity.filter((a) => a.investigationId !== id),
+          rawFiles,
+          conversations,
+        }))
+        if (isBackendConfigured) {
+          investigationsApi.remove(id).catch((error) => {
+            toast.error('The investigation was not deleted on the server.', { description: messageOf(error) })
+            set({
+              investigations: snapshot.investigations,
+              evidence: snapshot.evidence,
+              events: snapshot.events,
+              reports: snapshot.reports,
+              activity: snapshot.activity,
+              rawFiles: snapshot.rawFiles,
+              conversations: snapshot.conversations,
+            })
+          })
+        }
+      },
 
       addEvidence: (file, raw) =>
         set((s) => ({
@@ -174,7 +245,10 @@ export const useStore = create<State & Actions>()(
 
       addEvents: (events) => set((s) => ({ events: [...s.events, ...events] })),
 
-      deleteEvidence: (id) =>
+      deleteEvidence: (id) => {
+        const snapshot = get()
+        const file = snapshot.evidence.find((e) => e.id === id)
+        const removedEvents = snapshot.events.filter((e) => e.evidenceId === id)
         set((s) => {
           const rawFiles = { ...s.rawFiles }
           delete rawFiles[id]
@@ -183,22 +257,53 @@ export const useStore = create<State & Actions>()(
             events: s.events.filter((e) => e.evidenceId !== id),
             rawFiles,
           }
-        }),
+        })
+        if (isBackendConfigured && file) {
+          evidenceApi.remove(file.investigationId, id).catch((error) => {
+            toast.error(`${file.name} was not deleted on the server.`, { description: messageOf(error) })
+            set((s) => ({
+              evidence: [...s.evidence, file],
+              events: [...s.events, ...removedEvents],
+            }))
+          })
+        }
+      },
 
       setReview: (findingId, investigationId, value, label) => {
         set((s) => ({ reviews: { ...s.reviews, [findingId]: value } }))
         get().log(investigationId, 'review', `Finding “${label}” classified as ${value.replace(/-/g, ' ')}`)
         get().updateInvestigation(investigationId, {})
+        if (isBackendConfigured) {
+          pushRemote(analysisApi.classify(investigationId, findingId, value), 'The review was not saved to the server.')
+        }
       },
 
-      addReport: (investigationId, type) => {
-        const report: Report = { id: `RPT-${uid().toUpperCase()}`, investigationId, type, createdAt: now(), status: 'Generated' }
+      addReport: async (investigationId, type) => {
+        const report: Report = isBackendConfigured
+          ? await reportsApi.create(investigationId, type)
+          : {
+              id: `RPT-${uid().toUpperCase()}`,
+              investigationId,
+              type,
+              createdAt: now(),
+              status: 'Generated',
+            }
         set((s) => ({ reports: [report, ...s.reports] }))
         get().log(investigationId, 'report', `${type} generated`)
         return report
       },
 
-      deleteReport: (id) => set((s) => ({ reports: s.reports.filter((r) => r.id !== id) })),
+      deleteReport: (id) => {
+        const snapshot = get()
+        const report = snapshot.reports.find((r) => r.id === id)
+        set((s) => ({ reports: s.reports.filter((r) => r.id !== id) }))
+        if (isBackendConfigured && report) {
+          reportsApi.remove(report.investigationId, id).catch((error) => {
+            toast.error('The report was not deleted on the server.', { description: messageOf(error) })
+            set((s) => ({ reports: [report, ...s.reports] }))
+          })
+        }
+      },
 
       log: (investigationId, kind, message, at) =>
         set((s) => ({
@@ -213,15 +318,35 @@ export const useStore = create<State & Actions>()(
           },
         })),
 
-      clearConversation: (investigationId) =>
+      clearConversation: (investigationId) => {
         set((s) => {
           const conversations = { ...s.conversations }
           delete conversations[investigationId]
           return { conversations }
-        }),
+        })
+        if (isBackendConfigured) {
+          pushRemote(assistantApi.clear(investigationId), 'The conversation was not cleared on the server.')
+        }
+      },
 
-      updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
-      markNotificationsRead: () => set({ notificationsReadAt: now() }),
+      updateSettings: (patch) => {
+        set((s) => ({ settings: { ...s.settings, ...patch } }))
+        if (!isBackendConfigured) return
+        const payload = settingsPatch(patch)
+        if (Object.keys(payload).length) {
+          pushRemote(
+            workspaceApi.settings.update(payload as Partial<UserSettings>),
+            'Settings were not saved to the server.',
+          )
+        }
+      },
+
+      markNotificationsRead: () => {
+        set({ notificationsReadAt: now() })
+        if (isBackendConfigured) {
+          pushRemote(workspaceApi.markNotificationsRead(), 'Notifications could not be marked as read.')
+        }
+      },
       replaceAll: (state) => set(state),
     }),
     {

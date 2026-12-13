@@ -4,6 +4,8 @@ import { usePathname, useRouter } from 'next/navigation'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import * as authApi from '@/lib/api/auth'
+import { isBackendConfigured } from '@/lib/api/client'
+import { workspaceApi } from '@/lib/api/workspace'
 import { seedDemo } from '@/lib/evidence'
 import { HydrationContext } from '@/lib/hooks'
 import { switchWorkspace, useStore } from '@/lib/store'
@@ -25,12 +27,26 @@ export function useAuth() {
   return ctx
 }
 
-export const PUBLIC_ROUTES = ['/', '/login', '/signup', '/forgot-password']
+export const PUBLIC_ROUTES = ['/', '/login', '/signup', '/forgot-password', '/reset-password']
 const AUTH_ROUTES = ['/login', '/signup', '/forgot-password']
 
 async function loadWorkspace(user: AuthUser | null) {
   await switchWorkspace(user)
   if (!user) return
+
+  if (isBackendConfigured) {
+    // The server is the source of truth: one snapshot replaces the local cache.
+    try {
+      const snapshot = await workspaceApi.get()
+      useStore.getState().replaceAll(snapshot)
+    } catch (error) {
+      toast.error('Could not load your workspace from the server.', {
+        description: error instanceof Error ? error.message : undefined,
+      })
+    }
+    return
+  }
+
   const state = useStore.getState()
   if (user.isDemo && !state.seeded) await seedDemo(true)
   useStore
